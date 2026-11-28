@@ -30,7 +30,7 @@ in {
 
     package = lib.mkOption {
       type = lib.types.package;
-      default = self.packages.${pkgs.system}.nix-cleaner;
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.nix-cleaner;
       description = "The nix-cleaner package to install.";
     };
   };
