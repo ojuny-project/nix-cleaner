@@ -209,10 +209,12 @@
     )
     // {
       hydraJobs = {
-        x86_64-linux = {
-          full = self.packages.x86_64-linux.default;
-          checks = self.checks.x86_64-linux;
-        };
+        x86_64-linux =
+          nixpkgs.lib.filterAttrs (_: nixpkgs.lib.isDerivation) (self.packages.x86_64-linux or { })
+          // {
+            full = self.packages.x86_64-linux.default;
+            checks = self.checks.x86_64-linux;
+          };
       };
       lib.mkBinary = mkBinary;
       nixosModules.default = import ./modules/nixos.nix self;
