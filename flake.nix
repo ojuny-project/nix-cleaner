@@ -166,15 +166,6 @@
           touch $out
         '';
 
-        checks.hydra-jobs =
-          assert lib.assertMsg (
-            builtins.attrNames self.hydraJobs == [ "x86_64-linux" ]
-          ) "hydraJobs must expose only x86_64-linux";
-          assert lib.assertMsg (
-            self.hydraJobs.x86_64-linux ? full
-          ) "hydraJobs.x86_64-linux must include a full build";
-          pkgs.runCommand "check-hydra-jobs" { } "touch $out";
-
         devShells.default = pkgs.mkShell {
           nativeBuildInputs =
             nativeBuildInputs
@@ -208,14 +199,6 @@
       }
     )
     // {
-      hydraJobs = {
-        x86_64-linux =
-          nixpkgs.lib.filterAttrs (_: nixpkgs.lib.isDerivation) (self.packages.x86_64-linux or { })
-          // {
-            full = self.packages.x86_64-linux.default;
-            checks = self.checks.x86_64-linux;
-          };
-      };
       lib.mkBinary = mkBinary;
       nixosModules.default = import ./modules/nixos.nix self;
       nixosModules.nix-cleaner = import ./modules/nixos.nix self;
