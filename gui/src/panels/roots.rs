@@ -94,6 +94,17 @@ fn replace_rows_preserving_view(
     });
 }
 
+fn update_row_checkbox(store: &gio::ListStore, position: u32, checked: bool) {
+    let Some(object) = store.item(position).and_downcast::<glib::BoxedAnyObject>() else {
+        return;
+    };
+    let mut row = object.borrow::<Row>().clone();
+    if let Some(cell) = row.cells.get_mut(0) {
+        *cell = Cell::Checkbox(checked);
+    }
+    store.splice(position, 1, &[glib::BoxedAnyObject::new(row)]);
+}
+
 pub struct RootsPanel {
     pub widget: gtk::Box,
     list: gtk::ListView,
@@ -248,13 +259,17 @@ impl RootsPanel {
         if self.busy.get() {
             return;
         }
-        {
+        let checked = {
             let mut selected = self.selected.borrow_mut();
-            if !selected.remove(&id) {
+            if selected.remove(&id) {
+                false
+            } else {
                 selected.insert(id);
+                true
             }
-        }
-        self.rebuild();
+        };
+        update_row_checkbox(&self.store, id, checked);
+        self.update_summary();
     }
 
     pub fn rebuild(self: &Rc<Self>) {
@@ -681,6 +696,26 @@ mod tests {
             .collect()
     }
 
+    fn settle(window: &gtk::Window, context: &glib::MainContext) {
+        let mut last = (window.width(), window.height());
+        let mut stable = 0;
+        for _ in 0..50 {
+            while context.iteration(false) {}
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            let current = (window.width(), window.height());
+            if current == last {
+                stable += 1;
+                if stable >= 3 {
+                    break;
+                }
+            } else {
+                stable = 0;
+                last = current;
+            }
+        }
+        while context.iteration(false) {}
+    }
+
     #[test]
     fn replacing_rows_keeps_the_scroll_offset_and_visible_range() {
         if gtk::init().is_err() {
@@ -696,17 +731,17 @@ mod tests {
         window.present();
 
         let context = glib::MainContext::default();
-        while context.iteration(false) {}
+        settle(&window, &context);
 
         let adjustment = scroll.vadjustment();
         adjustment.set_value(adjustment.upper() / 2.0);
-        while context.iteration(false) {}
+        settle(&window, &context);
         let offset = adjustment.value();
         let page = adjustment.page_size();
         assert!(offset > 0.0, "the view did not scroll away from the top");
 
         replace_rows_preserving_view(&scroll, &store, sample_rows(200));
-        while context.iteration(false) {}
+        settle(&window, &context);
 
         assert!(
             (adjustment.value() - offset).abs() < 1.0,
@@ -718,6 +753,30 @@ mod tests {
             "the visible range changed from {page} to {}",
             adjustment.page_size()
         );
+
+        update_row_checkbox(&store, 150, true);
+        settle(&window, &context);
+
+        assert!(
+            (adjustment.value() - offset).abs() < 1.0,
+            "updating a checkbox moved the scroll offset from {offset} to {}",
+            adjustment.value()
+        );
+        assert!(
+            (adjustment.page_size() - page).abs() < 1.0,
+            "updating a checkbox changed the visible range from {page} to {}",
+            adjustment.page_size()
+        );
+        let row = store
+            .item(150)
+            .and_downcast::<glib::BoxedAnyObject>()
+            .expect("row 150 exists")
+            .borrow::<Row>()
+            .clone();
+        match row.cells.first() {
+            Some(Cell::Checkbox(checked)) => assert!(*checked, "checkbox was not checked"),
+            _ => panic!("first cell is not a checkbox"),
+        }
         window.close();
     }
 }
